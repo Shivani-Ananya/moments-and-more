@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Moments & More — full-stack hackathon edition
 
 A celebration planning platform built from the original React/Vite project. It retains the original event photographs, inspiration collection and twenty invitation assets, redesigns the interface in navy and white, and adds a Python/SQLite backend.
@@ -77,3 +78,7 @@ Run `py -3 -m unittest discover -s tests -v`. The test creates temporary isolate
 This is a local, functional hackathon build, not a hardened Internet-scale deployment. Before public production use: deploy behind HTTPS with a production server/reverse proxy, enable secure cookies, configure rate limiting, account verification/reset, moderation and backups; use a cloud database/object-storage provider if required, and audit image licensing. No cloud account credentials were provided. Email/SMS sending, live payment processing, multi-account collaboration, separate participant login/assignment delivery, and email/push notifications are not integrated. The share link works for people who can reach the running server; a localhost link is not usable from other devices. The landing page's illustrative stories are expressly labelled examples, not actual user testimonials. Contact is a placeholder and should be replaced before publication. Existing localStorage content from the original version is not automatically migrated to the new user-owned database.
 
 Use the application locally first. To test sharing across devices on a trusted network, host with appropriate network configuration; do not expose the demo server on the public Internet without hardening it.
+=======
+# moments-and-more
+Intelligent Celebration and Event Management Platform
+>>>>>>> origin/main
