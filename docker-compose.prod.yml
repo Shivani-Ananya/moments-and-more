@@ -15,7 +15,7 @@ services:
       retries: 10
 
   minio:
-    image: quay.io/minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -50,4 +50,5 @@ services:
 volumes:
   postgres_data:
   minio_data:
+
 
