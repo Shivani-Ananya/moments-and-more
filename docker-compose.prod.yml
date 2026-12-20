@@ -1,4 +1,4 @@
-﻿services:
+services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -15,7 +15,7 @@
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -50,3 +50,4 @@
 volumes:
   postgres_data:
   minio_data:
+
