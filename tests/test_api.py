@@ -77,7 +77,7 @@ class Workflow(unittest.TestCase):
   self.call(b,f'/lists/{l}/draw','POST',{},404)
   independent=self.call(a,'/lists','POST',{'name':'Birthday surprise','kind':'Surprise plan'},201)['id']
   s=self.call(a,'/state');ev=next(x for x in s['events'] if x['id']==e);self.assertEqual(ev['tables'][0]['x'],60);self.assertEqual(next(x for x in ev['guests'] if x['id']==g2)['table_id'],t)
-  gl=next(x for x in s['lists'] if x['id']==l);self.assertEqual(len(gl['assignments']),3);self.assertEqual(len({x['recipient_id'] for x in gl['assignments']}),3);self.assertTrue(all(x['giver_id']!=x['recipient_id'] for x in gl['assignments']))
+  gl=next(x for x in s['lists'] if x['id']==l);self.assertNotIn('assignments',gl);self.assertTrue(gl['drawn'])
   self.assertEqual(gl['gifts'][0]['contributions'][0]['amount'],500);self.assertTrue(any(x['id']==independent and x['event_id'] is None for x in s['lists']));self.assertEqual(self.call(b,'/state')['events'],[])
   self.call(a,'/auth/logout','POST',{});self.call(a,'/state',status=401);self.call(a,'/auth/login','POST',{'email':'alice@example.com','password':'StrongPass!123'})
   self.assertEqual(len(self.call(a,'/state')['events']),1)

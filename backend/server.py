@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFE
 CREATE TABLE IF NOT EXISTS boards(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,event_id TEXT REFERENCES events(id) ON DELETE CASCADE,name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS saved_ideas(id TEXT PRIMARY KEY,board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,idea_id TEXT NOT NULL,UNIQUE(board_id,idea_id));
 CREATE TABLE IF NOT EXISTS guests(id TEXT PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,name TEXT NOT NULL,email TEXT DEFAULT '',rsvp TEXT DEFAULT 'Pending',notes TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS tables(id TEXT PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,name TEXT NOT NULL,kind TEXT NOT NULL,capacity INTEGER NOT NULL,x REAL DEFAULT 20,y REAL DEFAULT 20);
+CREATE TABLE IF NOT EXISTS tables(id TEXT PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,name TEXT NOT NULL,kind TEXT NOT NULL,capacity INTEGER NOT NULL,x REAL DEFAULT 20,y REAL DEFAULT 20,locked INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS seats(guest_id TEXT PRIMARY KEY REFERENCES guests(id) ON DELETE CASCADE,table_id TEXT NOT NULL REFERENCES tables(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,name TEXT NOT NULL,done INTEGER DEFAULT 0,cost REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS invitations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,event_id TEXT REFERENCES events(id) ON DELETE CASCADE,design TEXT NOT NULL);
@@ -81,6 +81,7 @@ with connect() as c:
    "ALTER TABLE guests ADD COLUMN accessibility TEXT DEFAULT ''",
    "ALTER TABLE guests ADD COLUMN seating_pref TEXT DEFAULT ''",
    "ALTER TABLE guests ADD COLUMN locked INTEGER DEFAULT 0",
+   "ALTER TABLE tables ADD COLUMN locked INTEGER DEFAULT 0",
    "ALTER TABLE media ADD COLUMN object_key TEXT DEFAULT ''",
   ]:
    try:c.execute(col_sql)
@@ -157,7 +158,11 @@ def snapshot(c,u):
   l['gifts']=rows(c,"SELECT * FROM gifts WHERE list_id=?",(l['id'],))
   for g in l['gifts']:g['contributions']=rows(c,"SELECT * FROM contributions WHERE gift_id=?",(g['id'],))
   l['participants']=rows(c,"SELECT * FROM participants WHERE list_id=?",(l['id'],))
-  l['assignments']=rows(c,"SELECT a.giver_id,a.recipient_id FROM assignments a JOIN participants p ON p.id=a.giver_id WHERE p.list_id=?",(l['id'],))
+  drawn=bool(one(c,"SELECT 1 FROM assignments a JOIN participants p ON p.id=a.giver_id WHERE p.list_id=?",(l['id'],)))
+  l['drawn']=drawn
+  if l['kind']=='Secret Santa' and drawn:
+   me=one(c,"SELECT id FROM participants WHERE list_id=? AND user_id=?",(l['id'],u))
+   if me:l['my_assignment']=one(c,"SELECT p.name,p.wishlist,p.interests,p.preferences,p.avoid FROM assignments a JOIN participants p ON p.id=a.recipient_id WHERE a.giver_id=?",(me['id'],))
  inv=rows(c,"SELECT * FROM invitations WHERE user_id=?",(u,))
  for x in inv:x['design']=json.loads(x['design'])
  return {'events':es,'boards':bs,'lists':ls,'invitations':inv,'notifications':rows(c,'SELECT id,message,created FROM notifications WHERE user_id=? ORDER BY created DESC LIMIT 10',(u,))}
@@ -406,9 +411,9 @@ class Handler(BaseHTTPRequestHandler):
       elif kind=='tables':
        cap=number(dd,'capacity',8,1,50,True);count=one(c,"SELECT count(*) n FROM seats WHERE table_id=?",(i,))['n']
        if count>cap:raise Error('Remove guests before reducing the capacity.')
-       vals=(string(dd,'name',required=True,limit=100),choice(dd,'kind',('Round','Rectangular','VIP','Family','Custom'),'Round'),cap,number(dd,'x',20,0,100),number(dd,'y',20,0,100))
-       if existing:c.execute("UPDATE tables SET name=?,kind=?,capacity=?,x=?,y=? WHERE id=?",(*vals,i))
-       else:c.execute("INSERT INTO tables VALUES(?,?,?,?,?,?,?)",(i,eid,*vals))
+       vals=(string(dd,'name',required=True,limit=100),choice(dd,'kind',('Round','Rectangular','VIP','Family','Custom'),'Round'),cap,number(dd,'x',20,0,100),number(dd,'y',20,0,100),int(bool(dd.get('locked',existing.get('locked',0) if existing else 0))))
+       if existing:c.execute("UPDATE tables SET name=?,kind=?,capacity=?,x=?,y=?,locked=? WHERE id=?",(*vals,i))
+       else:c.execute("INSERT INTO tables(id,event_id,name,kind,capacity,x,y,locked) VALUES(?,?,?,?,?,?,?,?)",(i,eid,*vals))
       else:
        vals=(string(dd,'name',required=True,limit=150),int(bool(dd.get('done',False))),number(dd,'cost'))
        if existing:c.execute("UPDATE tasks SET name=?,done=?,cost=? WHERE id=?",(*vals,i))
@@ -435,11 +440,14 @@ class Handler(BaseHTTPRequestHandler):
      rem={t['id']:t['capacity'] for t in ts}
      assigned={}
      table_groups={t['id']:set() for t in ts}
+     locked_tables={t['id'] for t in ts if t.get('locked')}
      for g in gs:
-      if g.get('locked') and g.get('table_id') and g['table_id'] in rem:
-       if rem[g['table_id']]<=0:raise Error('Locked guests exceed capacity at table.')
-       assigned[g['id']]=g['table_id'];rem[g['table_id']]-=1
-       if g.get('group_name'):table_groups[g['table_id']].add(g['group_name'])
+      tid=g.get('table_id')
+      if tid and tid in rem and (g.get('locked') or tid in locked_tables):
+       if rem[tid]<=0:raise Error('Locked guests exceed capacity at table.')
+       assigned[g['id']]=tid;rem[tid]-=1
+       if g.get('group_name'):table_groups[tid].add(g['group_name'])
+     for tid in locked_tables:rem[tid]=0
      unlocked=[g for g in gs if g['id'] not in assigned]
      keep_together={}
      others=[]
@@ -449,7 +457,7 @@ class Handler(BaseHTTPRequestHandler):
       else:others.append(g)
      for gn,members in sorted(keep_together.items(),key=lambda kv:-len(kv[1])):
       placed=False
-      for t in sorted(ts,key=lambda x:rem[x['id']],reverse=True):
+      for t in sorted(ts,key=lambda x:rem[x['id']]):
        if rem[t['id']]>=len(members):
         for m_g in members:assigned[m_g['id']]=t['id']
         rem[t['id']]-=len(members);table_groups[t['id']].add(gn);placed=True;break
